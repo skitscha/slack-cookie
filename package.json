@@ -1,0 +1,17 @@
+{
+  "name": "slack-cookie",
+  "version": "1.0.0",
+  "description": "Find and decrypt the Slack session cookie (d / d-s) on macOS and Windows",
+  "type": "module",
+  "scripts": {
+    "start": "tsx slack-cookie.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}
