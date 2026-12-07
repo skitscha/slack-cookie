@@ -38,11 +38,21 @@ function deriveKey(password: string, iterations: number, keyLen = 16): Buffer {
 
 // macOS: PBKDF2(keychain password, 1003 iters) -> AES-128 key
 function getMacKey(): Buffer {
-  const password = execFileSync("security", [
-    "find-generic-password", "-w",
-    "-s", "Slack Safe Storage",
-    "-a", "Slack",
-  ]).toString().trim();
+  // Match by service only. The account label on the "Slack Safe Storage"
+  // Keychain item is not reliably "Slack", so filtering on -a can miss it.
+  let password: string;
+  try {
+    password = execFileSync("security", [
+      "find-generic-password", "-w",
+      "-s", "Slack Safe Storage",
+    ]).toString().trim();
+  } catch {
+    throw new Error(
+      'Could not find the "Slack Safe Storage" item in your Keychain. ' +
+        'Verify with:  security find-generic-password -s "Slack Safe Storage"  ' +
+        "— or open Keychain Access, search \"Slack\", and check the exact item name."
+    );
+  }
   return deriveKey(password, 1003);
 }
 
