@@ -1,13 +1,14 @@
 {
   "name": "slack-cookie",
-  "version": "1.0.0",
-  "description": "Find and decrypt the Slack session cookie (d / d-s) on macOS and Windows",
+  "version": "2.0.0",
+  "description": "Find and decrypt Slack session cookies (d / d-s) and extract workspace xoxc tokens on macOS, Windows, and Linux",
   "type": "module",
   "scripts": {
     "start": "tsx slack-cookie.ts"
   },
   "dependencies": {
-    "better-sqlite3": "^11.0.0"
+    "better-sqlite3": "^11.0.0",
+    "classic-level": "^1.4.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
