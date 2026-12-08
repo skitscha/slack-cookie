@@ -29,6 +29,14 @@ export interface SlackCredentials {
   fetchedAt: number; // epoch ms
 }
 
+/** Credentials scoped to a single workspace — the shape an MCP tool usually wants. */
+export interface WorkspaceCredentials {
+  cookies: Record<string, string>;
+  cookieHeader: string;
+  team: Team; // url, name, xoxc token
+  fetchedAt: number;
+}
+
 export interface GetCredentialsOptions {
   /** Reuse an in-process result instead of re-reading the OS stores. Default true. */
   cache?: boolean;
@@ -44,6 +52,12 @@ export interface GetCredentialsOptions {
    * NOTE: the file contains your live session secrets in plaintext (mode 600).
    */
   diskCache?: boolean | string;
+  /**
+   * Return only the workspace matching this string (case-insensitive match
+   * against the workspace name, host, or full URL). When set, `teams` in the
+   * result is narrowed to the matches.
+   */
+  team?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,13 +287,8 @@ function writeDiskCache(path: string, creds: SlackCredentials): void {
   chmodSync(path, 0o600); // enforce even if the file pre-existed
 }
 
-/**
- * Fetch Slack credentials, reusing an in-process (and optionally on-disk)
- * cache so repeated calls don't re-hit the OS Keychain/keyring.
- */
-export async function getSlackCredentials(
-  opts: GetCredentialsOptions = {}
-): Promise<SlackCredentials> {
+/** Load the full, unfiltered credential set from cache/disk/OS stores. */
+async function loadFull(opts: GetCredentialsOptions): Promise<SlackCredentials> {
   const {
     cache = true,
     ttlMs = 12 * 60 * 60 * 1000,
@@ -327,6 +336,58 @@ export async function getSlackCredentials(
     }
   }
   return creds;
+}
+
+/** True if `team` matches this workspace by name, host, or full URL (case-insensitive). */
+function teamMatches(t: Team, team: string): boolean {
+  const q = team.toLowerCase();
+  return (
+    (t.name ?? "").toLowerCase() === q ||
+    (t.name ?? "").toLowerCase().includes(q) ||
+    (t.url ?? "").toLowerCase().includes(q)
+  );
+}
+
+/**
+ * Fetch Slack credentials, reusing an in-process (and optionally on-disk)
+ * cache so repeated calls don't re-hit the OS Keychain/keyring. Pass
+ * `team` to narrow `teams` to a single workspace.
+ */
+export async function getSlackCredentials(
+  opts: GetCredentialsOptions = {}
+): Promise<SlackCredentials> {
+  const full = await loadFull(opts);
+  if (!opts.team) return full;
+  return { ...full, teams: full.teams.filter((t) => teamMatches(t, opts.team!)) };
+}
+
+/**
+ * Fetch credentials for exactly one workspace — the convenient shape for a
+ * per-workspace MCP tool. Throws a helpful error (listing available
+ * workspaces) if `team` matches zero or more than one.
+ */
+export async function getWorkspaceCredentials(
+  team: string,
+  opts: Omit<GetCredentialsOptions, "team"> = {}
+): Promise<WorkspaceCredentials> {
+  const full = await loadFull(opts);
+  const matches = full.teams.filter((t) => teamMatches(t, team));
+  const available = full.teams.map((t) => `${t.name} (${t.url})`).join(", ") || "none";
+
+  if (matches.length === 0) {
+    throw new Error(`No workspace matched "${team}". Available: ${available}`);
+  }
+  if (matches.length > 1) {
+    const hit = matches.map((t) => `${t.name} (${t.url})`).join(", ");
+    throw new Error(`"${team}" matched multiple workspaces: ${hit}. Be more specific.`);
+  }
+
+  return {
+    cookies: full.cookies,
+    cookieHeader: full.cookieHeader,
+    team: matches[0],
+    fetchedAt: full.fetchedAt,
+  };
 }
 
 /** Clear the in-process cache (does not touch any disk cache). */

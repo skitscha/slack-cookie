@@ -16,8 +16,9 @@ npm run build   # emits dist/
 ## Library usage
 
 ```ts
-import { getSlackCredentials } from "slack-cookie";
+import { getSlackCredentials, getWorkspaceCredentials } from "slack-cookie";
 
+// All workspaces
 const creds = await getSlackCredentials();
 // {
 //   cookies: { d: "xoxd-...", "d-s": "1733..." },
@@ -25,9 +26,14 @@ const creds = await getSlackCredentials();
 //   teams: [{ url, name, token: "xoxc-..." }],
 //   fetchedAt: 1733600000000
 // }
+
+// One workspace (the usual MCP case) — matches by name, host, or URL.
+// Throws a helpful error (listing available workspaces) on no / ambiguous match.
+const ws = await getWorkspaceCredentials("acme");
+// { cookies, cookieHeader, team: { url, name, token }, fetchedAt }
 ```
 
-Options:
+Options (both functions share these; `getSlackCredentials` also accepts `team`):
 
 ```ts
 getSlackCredentials({
@@ -35,18 +41,24 @@ getSlackCredentials({
   ttlMs: 12 * 3600_000, // re-fetch after this age (default 12h)
   forceRefresh: false,  // ignore cache and read fresh
   diskCache: false,     // true | "/path.json" to persist across restarts (plaintext, mode 600)
+  team: "acme",         // narrow `teams` to matching workspace(s)
 });
 ```
+
+Both pull from the **same shared cache**, so querying different workspaces still only
+reads the Keychain once per `ttlMs`.
 
 Other exports: `getCookies()`, `getTokens()`, `clearCache()`, `grantKeychainAccess()`.
 
 ## CLI
 
 ```bash
-npm start                 # print cookies + tokens
-npm start -- --json       # machine-readable
-npm start -- --disk-cache # persist to ~/.cache/slack-cookie/credentials.json
-npm run grant             # macOS: stop the Keychain prompt (one-time)
+npm start                    # print cookies + tokens (all workspaces)
+npm start -- --team acme     # just the "acme" workspace
+npm start -- --team acme --json
+npm start -- --json          # machine-readable
+npm start -- --disk-cache    # persist to ~/.cache/slack-cookie/credentials.json
+npm run grant                # macOS: stop the Keychain prompt (one-time)
 ```
 
 ## Avoiding the macOS Keychain prompt
