@@ -446,20 +446,33 @@ export function clearCache(): void {
 // ---------------------------------------------------------------------------
 // One-time setup: stop macOS from prompting for Keychain access
 // ---------------------------------------------------------------------------
+export interface GrantOptions {
+  /**
+   * Login-keychain password. If given, the grant runs non-interactively
+   * (passed to `security -k`). If omitted, macOS prompts for it once.
+   * NOTE: a value here is briefly visible in the process list (ps).
+   */
+  password?: string;
+  /** Partition list to grant. Default "apple-tool:,apple:" (all Apple-signed tools). */
+  partitions?: string;
+  /** Narrow to a specific account if several "Slack Safe Storage" items exist. */
+  account?: string;
+}
+
 /**
- * Adds the `security` CLI to the "Slack Safe Storage" item's partition list so
- * subsequent reads don't prompt. Prompts once for the login-keychain password
- * (interactive). No-op off macOS. Run this once at MCP install/setup time.
+ * Adds Apple-signed tools (including the `security` CLI) to the
+ * "Slack Safe Storage" item's partition list, so subsequent reads don't
+ * prompt. This is the "grant all (tools)" switch.
+ *
+ * macOS requires authorization to change an item's ACL, so this prompts once
+ * for the login-keychain password — unless you pass `password` to run it
+ * non-interactively. No-op off macOS. Run once at MCP install/setup time.
  */
-export function grantKeychainAccess(): void {
+export function grantKeychainAccess(opts: GrantOptions = {}): void {
   if (process.platform !== "darwin") return;
-  execFileSync(
-    "security",
-    [
-      "set-generic-password-partition-list",
-      "-S", "apple-tool:,apple:",
-      "-s", "Slack Safe Storage",
-    ],
-    { stdio: "inherit" }
-  );
+  const { password, partitions = "apple-tool:,apple:", account } = opts;
+  const args = ["set-generic-password-partition-list", "-S", partitions, "-s", "Slack Safe Storage"];
+  if (account) args.push("-a", account);
+  if (password !== undefined) args.push("-k", password);
+  execFileSync("security", args, { stdio: password !== undefined ? "pipe" : "inherit" });
 }

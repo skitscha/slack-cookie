@@ -68,8 +68,9 @@ Two layers, both in code:
 1. **Caching.** `getSlackCredentials()` memoizes in-process, so a long-running MCP
    hits the Keychain at most once per `ttlMs` — not once per tool call. (The cookie
    read itself was also reduced to a single Keychain access, not one per cookie.)
-2. **One-time grant.** macOS prompts because the `security` CLI isn't on the Keychain
-   item's partition list. Run once at setup:
+2. **One-time grant (the "grant all" switch).** macOS prompts because the `security`
+   CLI isn't on the Keychain item's partition list. The partition `apple-tool:,apple:`
+   whitelists all Apple-signed tools (including `security`). Run once at setup:
 
    ```bash
    npm run grant
@@ -77,7 +78,16 @@ Two layers, both in code:
    security set-generic-password-partition-list -S "apple-tool:,apple:" -s "Slack Safe Storage"
    ```
 
-   It asks for your login-keychain password once; afterwards reads don't prompt.
+   It asks for your login-keychain password **once**; afterwards reads don't prompt.
+   macOS requires authorization to change an item's ACL, so there's no zero-password
+   option — but you can run it non-interactively by supplying the password in code:
+
+   ```ts
+   import { grantKeychainAccess } from "slack-cookie";
+   grantKeychainAccess({ password: loginKeychainPassword }); // from your own setup UI
+   ```
+
+   (A password passed this way is briefly visible in the process list.)
 
 ## How it works
 
