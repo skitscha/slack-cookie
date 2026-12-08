@@ -1,10 +1,24 @@
 {
   "name": "slack-cookie",
-  "version": "2.0.0",
-  "description": "Find and decrypt Slack session cookies (d / d-s) and extract workspace xoxc tokens on macOS, Windows, and Linux",
+  "version": "3.0.0",
+  "description": "Find and decrypt Slack session cookies (d / d-s) and extract workspace xoxc tokens on macOS, Windows, and Linux. Cached, importable API for MCP servers.",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "slack-cookie": "./dist/cli.js"
+  },
+  "files": ["dist"],
   "scripts": {
-    "start": "tsx slack-cookie.ts"
+    "build": "tsc",
+    "start": "tsx src/cli.ts",
+    "grant": "tsx src/cli.ts grant"
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0",

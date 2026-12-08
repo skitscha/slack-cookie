@@ -1,63 +1,91 @@
 # slack-cookie
 
-Finds and decrypts the Slack desktop app's session cookies (`d` and `d-s`) **and**
+Finds and decrypts the Slack desktop app's session cookies (`d` and `d-s`) and
 extracts each workspace's `xoxc-` web token, on **macOS**, **Windows**, and **Linux**.
-Prints a ready-to-use `Cookie:` header and a sample authenticated `curl` per workspace.
 
-The Slack desktop app is Electron/Chromium, so credentials live where Chromium keeps
-them:
-
-- **Cookies** — an encrypted SQLite store (`Cookies`).
-  - macOS: AES-128-CBC, key via PBKDF2 (1003 iters) from the "Slack Safe Storage"
-    Keychain entry.
-  - Windows: AES-256-GCM, master key from `Local State` protected by DPAPI (user-scoped).
-  - Linux: AES-128-CBC, key via PBKDF2 (1 iter); `v10` uses the hardcoded `peanuts`
-    password, `v11` uses the secret from the OS keyring (via `secret-tool`).
-- **Tokens** — the `xoxc-` token sits in the app's `localStorage`, stored in a LevelDB
-  database under `localConfig_v2` → `teams`.
+Designed to be consumed as a library (e.g. by an MCP server): a single cached entry
+point so repeated calls don't re-hit the OS Keychain/keyring.
 
 ## Install
 
 ```bash
 npm install
+npm run build   # emits dist/
 ```
 
-## Run
+## Library usage
+
+```ts
+import { getSlackCredentials } from "slack-cookie";
+
+const creds = await getSlackCredentials();
+// {
+//   cookies: { d: "xoxd-...", "d-s": "1733..." },
+//   cookieHeader: "d=xoxd-...; d-s=1733...",
+//   teams: [{ url, name, token: "xoxc-..." }],
+//   fetchedAt: 1733600000000
+// }
+```
+
+Options:
+
+```ts
+getSlackCredentials({
+  cache: true,          // reuse the in-process result (default true)
+  ttlMs: 12 * 3600_000, // re-fetch after this age (default 12h)
+  forceRefresh: false,  // ignore cache and read fresh
+  diskCache: false,     // true | "/path.json" to persist across restarts (plaintext, mode 600)
+});
+```
+
+Other exports: `getCookies()`, `getTokens()`, `clearCache()`, `grantKeychainAccess()`.
+
+## CLI
 
 ```bash
-npm start
+npm start                 # print cookies + tokens
+npm start -- --json       # machine-readable
+npm start -- --disk-cache # persist to ~/.cache/slack-cookie/credentials.json
+npm run grant             # macOS: stop the Keychain prompt (one-time)
 ```
 
-Output:
+## Avoiding the macOS Keychain prompt
 
-```
-# Cookies
-d=xoxd-...
-d-s=1733...
+Two layers, both in code:
 
-Cookie: d=xoxd-...; d-s=1733...
+1. **Caching.** `getSlackCredentials()` memoizes in-process, so a long-running MCP
+   hits the Keychain at most once per `ttlMs` — not once per tool call. (The cookie
+   read itself was also reduced to a single Keychain access, not one per cookie.)
+2. **One-time grant.** macOS prompts because the `security` CLI isn't on the Keychain
+   item's partition list. Run once at setup:
 
-# Workspace tokens (xoxc)
-Acme (https://acme.slack.com/)
-  token: xoxc-...
-  curl -H 'Cookie: d=...; d-s=...' -F token=xoxc-... https://acme.slack.com/api/auth.test
-```
+   ```bash
+   npm run grant
+   # equivalently:
+   security set-generic-password-partition-list -S "apple-tool:,apple:" -s "Slack Safe Storage"
+   ```
+
+   It asks for your login-keychain password once; afterwards reads don't prompt.
+
+## How it works
+
+- **Cookies** — encrypted SQLite store (`Cookies`).
+  - macOS: AES-128-CBC, key via PBKDF2 (1003 iters) from the "Slack Safe Storage" Keychain item.
+  - Windows: AES-256-GCM, master key from `Local State`, DPAPI-unprotected (user-scoped).
+  - Linux: AES-128-CBC, PBKDF2 (1 iter); `v10` → `peanuts`, `v11` → keyring via `secret-tool`.
+- **Tokens** — `xoxc-` token from the app's localStorage LevelDB (`localConfig_v2` → `teams`).
 
 ## Notes
 
-- **Quit Slack first.** Both the cookie SQLite DB and the LevelDB token store can be
-  locked while the app is running (LevelDB is single-process).
-- macOS prompts for Keychain access on first run — choose "Always Allow".
+- **Quit Slack first** — the cookie DB and the LevelDB token store can be locked while running.
 - Windows DPAPI is user-scoped: run as the same user signed into Slack.
-- Linux `v11` cookies need `secret-tool` (libsecret) and an unlocked keyring. The
-  libsecret attribute name can vary by build; adjust the lookup in `getLinuxKey` if it
-  comes up empty.
+- Linux `v11` needs `secret-tool` (libsecret) and an unlocked keyring; the libsecret
+  attribute name can vary by build.
 - `xoxc-` + `xoxd-` together are what Slack's web endpoints expect (plus a matching
-  `User-Agent`). The cookie alone won't authenticate `api.slack.com`.
-- If Slack adopts Chromium's app-bound encryption (`v20` prefix), the current paths
-  will throw — a separate branch would be needed.
+  `User-Agent`); the cookie alone won't authenticate `api.slack.com`.
+- If Slack adopts Chromium's app-bound encryption (`v20` prefix), new handling is needed.
 
 ## Credit
 
-The `xoxc` LevelDB extraction and the Linux approach are modeled on
+The `xoxc` LevelDB extraction and Linux approach are modeled on
 [hraftery/slacktokens](https://github.com/hraftery/slacktokens) (Python, GPL-3.0).
