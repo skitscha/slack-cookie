@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { pbkdf2Sync, createDecipheriv } from "node:crypto";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   readFileSync,
   existsSync,
   writeFileSync,
   mkdirSync,
+  mkdtempSync,
+  cpSync,
+  rmSync,
   statSync,
   chmodSync,
 } from "node:fs";
@@ -238,14 +241,55 @@ function decodeValue(buf: Buffer): string {
   return nul > body.length / 4 ? body.toString("utf16le") : body.toString("utf8");
 }
 
-/** Read each workspace's xoxc token from the app's LevelDB store. */
-export async function getTokens(): Promise<Team[]> {
-  const db = new ClassicLevel<Buffer, Buffer>(leveldbPath(), {
+function openLevelDb(dir: string): Promise<ClassicLevel<Buffer, Buffer>> {
+  const db = new ClassicLevel<Buffer, Buffer>(dir, {
     keyEncoding: "buffer",
     valueEncoding: "buffer",
     createIfMissing: false,
   });
-  await db.open();
+  return db.open().then(() => db);
+}
+
+/**
+ * Read each workspace's xoxc token from the app's LevelDB store.
+ *
+ * LevelDB is single-process: while Slack is running it holds the directory
+ * lock and a direct open fails. So we try the real directory first (fast path
+ * when Slack is closed), and on failure fall back to opening a throwaway copy
+ * — which works even while Slack is running and never mutates the original.
+ */
+export async function getTokens(): Promise<Team[]> {
+  const dir = leveldbPath();
+  if (!existsSync(dir)) {
+    throw new Error(
+      `Slack localStorage LevelDB not found at:\n  ${dir}\n` +
+        "Is the Slack desktop app installed and signed in?"
+    );
+  }
+
+  let db: ClassicLevel<Buffer, Buffer>;
+  let tempDir: string | undefined;
+  try {
+    db = await openLevelDb(dir);
+  } catch (directErr) {
+    // Likely the lock held by a running Slack — read from a copy instead.
+    try {
+      tempDir = mkdtempSync(join(tmpdir(), "slack-ls-"));
+      cpSync(dir, tempDir, { recursive: true });
+      rmSync(join(tempDir, "LOCK"), { force: true }); // let LevelDB take its own lock
+      db = await openLevelDb(tempDir);
+    } catch (copyErr) {
+      if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+      throw new Error(
+        "Could not open the Slack LevelDB (direct and via copy both failed). " +
+          "Quit Slack and retry. Underlying error: " +
+          (copyErr as Error).message +
+          " / " +
+          (directErr as Error).message
+      );
+    }
+  }
+
   try {
     let configValue: Buffer | undefined;
     for await (const [key, value] of db.iterator()) {
@@ -263,6 +307,7 @@ export async function getTokens(): Promise<Team[]> {
     }));
   } finally {
     await db.close();
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
 }
 

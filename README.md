@@ -89,7 +89,9 @@ Two layers, both in code:
 
 ## Notes
 
-- **Quit Slack first** — the cookie DB and the LevelDB token store can be locked while running.
+- **Slack can stay open** — the token read falls back to a throwaway copy of the LevelDB
+  store if the live one is locked by a running Slack. If the cookie SQLite read ever errors
+  on a lock, quit Slack (or copy the `Cookies` file) and retry.
 - Windows DPAPI is user-scoped: run as the same user signed into Slack.
 - Linux `v11` needs `secret-tool` (libsecret) and an unlocked keyring; the libsecret
   attribute name can vary by build.
